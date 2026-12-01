@@ -1,0 +1,189 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Bài tập 23a - Game kiểm tra tốc độ</title>
+<style>
+/* Biến màu dùng chung; hỗ trợ cả giao diện sáng và tối */
+:root{--bg:#f4f6fb;--fg:#1c2333;--card:#fff;--arena:#dfe8ff;--accent:#e5484d;--btn:#2f5bea;--btn-fg:#fff;--line:#c3d0f5;
+box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px);color-scheme:light}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#12151f;--fg:#e8ecf7;--card:#1c2130;--arena:#232b45;--accent:#ff6b70;--btn:#6b8cff;--btn-fg:#0d1020;--line:#34406a;color-scheme:dark}}
+* { box-sizing: border-box; }               /* width/height đã gồm cả padding và viền */
+body {
+  margin: 0;                                /* bỏ lề mặc định của trình duyệt */
+  background: var(--bg); color: var(--fg);  /* màu nền và màu chữ của trang */
+  font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; /* phông chữ */
+  display: flex; flex-direction: column;    /* xếp các phần tử theo chiều dọc */
+  align-items: center;                      /* căn giữa theo chiều ngang */
+  padding: 24px 12px;                       /* khoảng đệm quanh trang */
+}
+h1 { font-size: 1.4rem; margin: 0 0 14px; } /* tiêu đề */
+.info { display: flex; gap: 12px; margin-bottom: 12px; } /* hàng chứa Điểm và Thời gian */
+.box {
+  background: var(--card); border: 1px solid var(--line); /* nền + viền ô thông tin */
+  border-radius: 10px;                      /* bo góc */
+  padding: 8px 18px; min-width: 140px;     /* đệm và chiều rộng tối thiểu */
+  text-align: center; font-size: 1.05rem;  /* căn giữa chữ, cỡ chữ */
+}
+.box b { font-size: 1.4rem; }               /* số điểm / số giây in đậm, to hơn */
+.controls { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; justify-content: center; margin-bottom: 8px; }
+#playerInfo { min-height: 24px; margin-bottom: 8px; font-weight: 600; } /* chỗ hiện mã sinh viên */
+.wrap { max-width: 100%; overflow-x: auto; } /* màn hình nhỏ thì cuộn ngang, không vỡ giao diện */
+.stage { position: relative; width: 600px; height: 400px; } /* khung chứa arena */
+#arena {
+  position: absolute; top: 0; left: 0;      /* định vị tuyệt đối trong .stage */
+  width: 600px; height: 400px;              /* kích thước khu vực chơi 600 x 400 */
+  background: var(--arena);                 /* nền tùy chỉnh (JS sẽ đổi ngẫu nhiên) */
+  border: 2px solid var(--line); border-radius: 12px;
+  overflow: hidden;                         /* mục tiêu không tràn ra ngoài */
+  user-select: none;                        /* chặn bôi đen khi click nhanh */
+}
+#target {
+  position: absolute;                       /* để đặt bằng top/left */
+  width: 40px; height: 40px;
+  border-radius: 50%;                       /* biến hình vuông thành hình tròn */
+  background: var(--accent);
+  border: 4px solid #fff; box-shadow: 0 0 0 2px var(--accent);
+  cursor: pointer;                          /* con trỏ bàn tay khi rê chuột */
+  display: none;                            /* ẩn cho đến khi bắt đầu chơi */
+}
+#result {
+  position: absolute; inset: 0;             /* phủ kín arena */
+  display: none; align-items: center; justify-content: center;
+  text-align: center; font-size: 1.5rem; padding: 16px;
+  background: rgba(0,0,0,.45); color: #fff; /* lớp mờ hiển thị kết quả */
+  z-index: 2;                               /* nằm trên mục tiêu */
+}
+button, select {
+  padding: 8px 16px; font-size: 1rem;
+  border-radius: 8px; border: 1px solid var(--line);
+}
+button { border: 0; background: var(--btn); color: var(--btn-fg); cursor: pointer; font-weight: 600; }
+#startBtn { margin-top: 14px; padding: 10px 26px; font-size: 1.05rem; }
+button:disabled, select:disabled { opacity: .5; cursor: not-allowed; } /* nút bị khóa */
+
+</style>
+</head>
+<body>
+<h1>🎯 Game kiểm tra tốc độ</h1>
+<div class="info">
+  <div class="box">Điểm: <b id="score">0</b></div>
+  <div class="box">Thời gian: <b id="time">30</b>s</div>
+</div>
+<div class="controls">
+  <label>Thời gian chơi:
+    <select id="timeSelect">
+      <option value="15">15 giây</option>
+      <option value="30" selected>30 giây</option>
+      <option value="45">45 giây</option>
+      <option value="60">60 giây</option>
+    </select>
+  </label>
+  <button id="colorBtn">Đổi màu nền</button>
+  <button id="playerBtn">Người chơi</button>
+</div>
+<div id="playerInfo"></div>
+<div class="wrap">
+  <div class="stage">
+    <div id="arena">
+      <div id="target"></div>
+      <div id="result"></div>
+    </div>
+  </div>
+</div>
+<button id="startBtn">Bắt đầu trò chơi</button>
+<script>
+const MA_SV = "20123456";            // Mã sinh viên: HÃY ĐỔI thành mã của bạn
+const SIZE = 40, W = 600, H = 400;   // cỡ mục tiêu, bề rộng và cao arena
+
+// Lấy các phần tử HTML theo id để điều khiển
+const arena = document.getElementById('arena');
+const target = document.getElementById('target');
+const result = document.getElementById('result');
+const scoreEl = document.getElementById('score');
+const timeEl = document.getElementById('time');
+const startBtn = document.getElementById('startBtn');
+const colorBtn = document.getElementById('colorBtn');
+const playerBtn = document.getElementById('playerBtn');
+const playerInfo = document.getElementById('playerInfo');
+const timeSelect = document.getElementById('timeSelect');
+
+// Biến trạng thái trò chơi
+let score = 0, timeLeft = 30, running = false, clock = null, mover = null;
+
+// Đặt mục tiêu ở vị trí ngẫu nhiên trong arena
+function moveTarget() {
+  // Math.random() cho số 0..1; nhân với khoảng cho phép rồi làm tròn xuống
+  target.style.left = Math.floor(Math.random() * (W - SIZE - 4)) + 'px';
+  target.style.top = Math.floor(Math.random() * (H - SIZE - 4)) + 'px';
+}
+
+// Tự đổi vị trí mục tiêu mỗi 1 giây (xóa bộ đếm cũ rồi tạo lại)
+function restartMover() {
+  clearInterval(mover);
+  mover = setInterval(moveTarget, 1000);
+}
+
+// Bắt đầu trò chơi
+function startGame() {
+  score = 0;
+  timeLeft = parseInt(timeSelect.value, 10);  // đọc thời gian người chơi chọn
+  running = true;
+  scoreEl.textContent = score;                // hiển thị điểm ban đầu
+  timeEl.textContent = timeLeft;              // hiển thị thời gian ban đầu
+  result.style.display = 'none';              // ẩn bảng kết quả cũ
+  target.style.display = 'block';             // hiện mục tiêu
+  startBtn.disabled = true;                   // khóa nút Bắt đầu khi đang chơi
+  timeSelect.disabled = true;                 // khóa ô chọn thời gian
+  colorBtn.disabled = false;
+  moveTarget();
+  restartMover();
+  clock = setInterval(function () {           // đồng hồ chạy ngược mỗi 1 giây
+    timeLeft--;
+    timeEl.textContent = timeLeft;
+    if (timeLeft <= 0) endGame();             // về 0 thì kết thúc
+  }, 1000);
+}
+
+// Kết thúc trò chơi: khóa thao tác và báo điểm
+function endGame() {
+  running = false;                            // click vào mục tiêu không còn tính điểm
+  clearInterval(clock);                       // dừng đồng hồ
+  clearInterval(mover);                       // dừng việc đổi vị trí
+  target.style.display = 'none';              // ẩn mục tiêu
+  colorBtn.disabled = true;                   // khóa nút đổi màu
+  result.innerHTML = 'Hết giờ!<br>Tổng điểm: <b>' + score + '</b>';
+  result.style.display = 'flex';              // hiện bảng kết quả
+  startBtn.disabled = false;                  // cho phép chơi lại
+  startBtn.textContent = 'Chơi lại';
+  timeSelect.disabled = false;
+}
+
+// Click trúng mục tiêu: +1 điểm, đổi vị trí ngay
+target.addEventListener('mousedown', function (e) {
+  e.stopPropagation();                        // không cho sự kiện lan ra arena
+  if (!running) return;                       // hết giờ thì bỏ qua
+  score++;
+  scoreEl.textContent = score;
+  moveTarget();
+  restartMover();                             // tính lại 1 giây cho vị trí mới
+});
+
+// Nút Đổi màu nền: tạo màu HSL ngẫu nhiên (độ sáng cao để mục tiêu đỏ vẫn nổi)
+colorBtn.addEventListener('click', function () {
+  const hue = Math.floor(Math.random() * 360);
+  arena.style.background = 'hsl(' + hue + ', 70%, 82%)';
+});
+
+// Nút Người chơi: bật/tắt dòng hiển thị mã sinh viên
+playerBtn.addEventListener('click', function () {
+  playerInfo.textContent = playerInfo.textContent ? '' : 'Mã sinh viên: ' + MA_SV;
+});
+
+startBtn.addEventListener('click', startGame);
+colorBtn.disabled = false;
+
+</script>
+</body>
+</html>
